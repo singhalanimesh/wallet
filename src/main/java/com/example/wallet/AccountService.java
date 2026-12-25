@@ -4,8 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.wallet.exceptions.AccountNotFoundException;
@@ -15,6 +18,7 @@ import com.example.wallet.exceptions.SameAccountException;
 public class AccountService {
     private final AccountRepository accountRepository;
     private final LedgerRepository ledgerRepository;
+    private static final int MAX_PAGE_SIZE = 100;
 
     public AccountService(AccountRepository accountRepository, LedgerRepository ledgerRepository) {
         this.accountRepository = accountRepository;
@@ -86,4 +90,25 @@ public class AccountService {
         accountRepository.save(toAccount);
         return entries;
     }
+
+    public Account getAccount(String ownerId, long id) {
+        return accountRepository.findByOwnerIdAndId(ownerId, id).orElseThrow(() -> new AccountNotFoundException());
+    }
+
+    public List<Account> getAllAccountsByOwnerId(String ownerId) {
+        return accountRepository.findAllByOwnerId(ownerId);
+    }
+
+    public Page<LedgerEntry> getAllEntries(String ownerId, long id, int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page must not be negative");
+        }
+        if (size <= 0) {
+            throw new IllegalArgumentException("Size must be greater than zero");
+        }
+        Account account = accountRepository.findByOwnerIdAndId(ownerId, id)
+                .orElseThrow(AccountNotFoundException::new);
+        Pageable pageable = PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        return ledgerRepository.findAllByAccountId(id, pageable);}
 }

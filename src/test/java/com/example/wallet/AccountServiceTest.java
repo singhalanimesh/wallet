@@ -3,6 +3,7 @@ package com.example.wallet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -10,13 +11,19 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.eq;
+
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.mockito.InOrder;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import com.example.wallet.exceptions.AccountNotFoundException;
 import com.example.wallet.exceptions.InsufficientFundsException;
@@ -154,8 +161,8 @@ public class AccountServiceTest {
         verify(accountRepository, never()).save(any(Account.class));
     }
 
-@Test
-public void withdrawalWithExactZeroLeftTest() {
+    @Test
+    public void withdrawalWithExactZeroLeftTest() {
         AccountRepository accountRepository = mock(AccountRepository.class);
         LedgerRepository ledgerRepository = mock(LedgerRepository.class);
         AccountService accountService = new AccountService(accountRepository, ledgerRepository);
@@ -175,7 +182,7 @@ public void withdrawalWithExactZeroLeftTest() {
         assertEquals(0L, captor.getValue().getBalanceAfterCents());
 
         verify(accountRepository).save(account);
-}
+    }
 
     @Test
     public void transferToSameAccountThrowsException() {
@@ -365,4 +372,130 @@ public void withdrawalWithExactZeroLeftTest() {
         inOrder.verify(accountRepository).findLockById(2L); // and this one after it
     }
 
+    @Test
+    public void getAccountReturnsAccountForOwner() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        Account account = new Account("owner");
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.of(account));
+
+        Account result = accountService.getAccount("owner", 5L);
+
+        assertSame(account, result);
+    }
+
+    @Test
+    public void getAccountThrowsWhenNotFound() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> accountService.getAccount("owner", 5L));
+    }
+
+    @Test
+    public void getAccountDoesNotUseLockingLookup() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        Account account = new Account("owner");
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.of(account));
+
+        accountService.getAccount("owner", 5L);
+
+        verify(accountRepository, never()).findLockByOwnerIdAndId("owner", 5L);
+    }
+
+    @Test
+    public void getAllEntriesForStrangerThrowsAndNeverReadsLedger() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        when(accountRepository.findByOwnerIdAndId("customer.2", 5L)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class,
+                () -> accountService.getAllEntries("customer.2", 5L, 0, 20));
+        verify(ledgerRepository, never()).findAllByAccountId(anyLong(), any(Pageable.class));
+    }
+
+    @Test
+    public void getAllEntriesWithNegativePageThrowsBeforeAnyLookup() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> accountService.getAllEntries("owner", 5L, -1, 20));
+        verifyNoInteractions(accountRepository, ledgerRepository);
+    }
+
+    @Test
+    public void getAllEntriesWithZeroOrNegativeSizeThrowsBeforeAnyLookup() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> accountService.getAllEntries("owner", 5L, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> accountService.getAllEntries("owner", 5L, 0, -5));
+        verifyNoInteractions(accountRepository, ledgerRepository);
+    }
+
+    @Test
+    public void getAllEntriesCapsSizeAtOneHundred() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.of(new Account("owner")));
+
+        accountService.getAllEntries("owner", 5L, 0, 500);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(ledgerRepository).findAllByAccountId(eq(5L), captor.capture());
+        assertEquals(100, captor.getValue().getPageSize());
+    }
+
+    @Test
+    public void getAllEntriesKeepsSizeAndPageWithinCap() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.of(new Account("owner")));
+
+        accountService.getAllEntries("owner", 5L, 3, 50);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(ledgerRepository).findAllByAccountId(eq(5L), captor.capture());
+        assertEquals(50, captor.getValue().getPageSize());
+        assertEquals(3, captor.getValue().getPageNumber());
+    }
+
+    @Test
+    public void getAllEntriesSortsNewestFirstWithIdTiebreaker() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        when(accountRepository.findByOwnerIdAndId("owner", 5L)).thenReturn(Optional.of(new Account("owner")));
+
+        accountService.getAllEntries("owner", 5L, 0, 20);
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(ledgerRepository).findAllByAccountId(eq(5L), captor.capture());
+        List<Sort.Order> orders = captor.getValue().getSort().toList();
+        assertEquals(2, orders.size());
+        assertEquals("createdAt", orders.get(0).getProperty());
+        assertEquals(Sort.Direction.DESC, orders.get(0).getDirection());
+        assertEquals("id", orders.get(1).getProperty());
+        assertEquals(Sort.Direction.DESC, orders.get(1).getDirection());
+    }
 }

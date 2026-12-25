@@ -21,6 +21,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+    }
+
     // 404: the same fixed body whether the account is missing or belongs to someone else
     @ExceptionHandler(AccountNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleAccountNotFound(AccountNotFoundException ex) {
@@ -47,7 +52,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errors);
     }
 
-    // 500: anything unexpected. The client sees a fixed message, the log has the details.
+    // 500: anything unexpected. The client sees a fixed message, the log has the
+    // details.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleUnexpected(Exception ex) {
         log.error("Unexpected error", ex);
@@ -55,13 +61,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(Map.of("error", "Unexpected error"));
     }
 
-    @ExceptionHandler (InsufficientFundsException.class)
+    @ExceptionHandler(InsufficientFundsException.class)
     public ResponseEntity<Map<String, String>> handleInsufficientFunds(InsufficientFundsException ex) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
                 .body(Map.of("error", ex.getMessage()));
     }
 
-    @ExceptionHandler (SameAccountException.class)
+    @ExceptionHandler(SameAccountException.class)
     public ResponseEntity<Map<String, String>> handleSameAccount(SameAccountException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of("error", ex.getMessage()));

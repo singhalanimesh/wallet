@@ -1,7 +1,11 @@
 package com.example.wallet;
 
+import java.util.List;
+
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -13,6 +17,8 @@ import com.example.wallet.request.TransferRequest;
 import com.example.wallet.request.WithdrawalRequest;
 import com.example.wallet.response.AccountResponse;
 import com.example.wallet.response.EntryResponse;
+import com.example.wallet.response.LedgerPageResponse;
+import com.example.wallet.response.LedgerResponse;
 import com.example.wallet.response.TransferResponse;
 
 import jakarta.validation.Valid;
@@ -24,6 +30,32 @@ public class AccountController {
 
     public AccountController(AccountService accountService) {
         this.accountService = accountService;
+    }
+
+    @GetMapping("/accounts/{id}")
+    public ResponseEntity<AccountResponse> getAccount(@PathVariable long id, @RequestParam String ownerId) {
+        Account account = accountService.getAccount(ownerId, id);
+        return ResponseEntity.ok(new AccountResponse(account.getId(), account.getBalanceCents()));
+    }
+
+    @GetMapping("/accounts")
+    public ResponseEntity<List<AccountResponse>> getAllAccountsByOwnerId(@RequestParam String ownerId) {
+        List<Account> accounts = accountService.getAllAccountsByOwnerId(ownerId);
+        return ResponseEntity.ok(accounts.stream()
+                .map(account -> new AccountResponse(account.getId(), account.getBalanceCents())).toList());
+    }
+
+    @GetMapping("/accounts/{id}/entries")
+    public ResponseEntity<LedgerPageResponse> getAllEntriesByAccountId(
+            @PathVariable long id,
+            @RequestParam String ownerId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Page<LedgerEntry> result = accountService.getAllEntries(ownerId, id, page, size);
+        List<LedgerResponse> entries = result.getContent().stream()
+                .map(e -> new LedgerResponse(e.getId(), e.getAccountId(), e.getEntryType(), e.getAmountCents(), e.getBalanceAfterCents(), e.getTransferId(), e.getCreatedAt())).toList();
+        return ResponseEntity.ok(new LedgerPageResponse(entries, result.getNumber(),
+                result.getSize(), result.getTotalElements(), result.getTotalPages()));
     }
 
     @PostMapping("/accounts")

@@ -30,7 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 public class AccountController {
 
-    private AccountService accountService;
+    private final AccountService accountService;
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
 
@@ -122,7 +122,7 @@ public class AccountController {
             LedgerEntry entry = accountService
                     .transfer(transferRequest.toAccountId(), id, ownerId, transferRequest.amountCents()).stream()
                     .filter(e -> e.getEntryType() == EntryType.TRANSFER_OUT).findFirst()
-                    .orElseThrow(() -> new RuntimeException("Transfer entry not found"));
+                    .orElseThrow(() -> new IllegalStateException("Transfer did not produce an outgoing ledger entry"));
             TransferResponse body = new TransferResponse(entry.getId(), entry.getAccountId(), entry.getEntryType(),
                     entry.getAmountCents(), entry.getBalanceAfterCents(), entry.getTransferId());
             return new StoredResponse(HttpStatus.CREATED.value(), objectMapper.writeValueAsString(body));

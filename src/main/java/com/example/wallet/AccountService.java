@@ -29,6 +29,11 @@ public class AccountService {
         return accountRepository.save(new Account(ownerId));
     }
 
+    @Transactional(readOnly = true)
+    public List<BalanceMismatch> findBalanceMismatches() {
+        return accountRepository.findBalanceMismatches();
+    }
+
     @Transactional
     public LedgerEntry deposit(long id, String ownerId, long amountCents) {
         Account account = accountRepository.findLockByOwnerIdAndId(ownerId, id)
@@ -110,5 +115,6 @@ public class AccountService {
                 .orElseThrow(AccountNotFoundException::new);
         Pageable pageable = PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
-        return ledgerRepository.findAllByAccountId(id, pageable);}
+        return ledgerRepository.findAllByAccountId(id, pageable);
+    }
 }

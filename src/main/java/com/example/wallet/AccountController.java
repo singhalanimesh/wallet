@@ -70,11 +70,20 @@ public class AccountController {
     }
 
     @PostMapping("/accounts")
-    public ResponseEntity<AccountResponse> createAccount(@RequestParam String ownerId) {
+public ResponseEntity<String> createAccount(@RequestParam String ownerId,
+        @RequestHeader("Idempotency-Key") String idempotencyKey) {
+    String requestHash = IdempotencyService.hash("CREATE_ACCOUNT|" + ownerId);
+
+    StoredResponse result = idempotencyService.execute(ownerId, idempotencyKey, requestHash, () -> {
         Account account = accountService.createAccount(ownerId);
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new AccountResponse(account.getId(), account.getBalanceCents()));
-    }
+        AccountResponse body = new AccountResponse(account.getId(), account.getBalanceCents());
+        return new StoredResponse(HttpStatus.CREATED.value(), objectMapper.writeValueAsString(body));
+    });
+
+    return ResponseEntity.status(result.status())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(result.body());
+}
 
     @PostMapping("/accounts/{id}/deposits")
     public ResponseEntity<String> deposit(@PathVariable long id, @RequestParam String ownerId,

@@ -498,4 +498,19 @@ public class AccountServiceTest {
         assertEquals("id", orders.get(1).getProperty());
         assertEquals(Sort.Direction.DESC, orders.get(1).getDirection());
     }
+
+    @Test
+    public void findBalanceMismatchesReturnsWhatTheRepositoryFinds() {
+        AccountRepository accountRepository = mock(AccountRepository.class);
+        LedgerRepository ledgerRepository = mock(LedgerRepository.class);
+        AccountService accountService = new AccountService(accountRepository, ledgerRepository);
+
+        BalanceMismatch mismatch = new BalanceMismatch(9L, 391L, 390L);
+        when(accountRepository.findBalanceMismatches()).thenReturn(List.of(mismatch));
+
+        List<BalanceMismatch> result = accountService.findBalanceMismatches();
+
+        assertEquals(1, result.size());
+        assertSame(mismatch, result.get(0));
+    }
 }
